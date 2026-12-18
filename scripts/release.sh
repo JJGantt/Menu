@@ -36,6 +36,8 @@ echo "▸ seeding data"
 
 # --- regenerate project + archive ---
 echo "▸ xcodegen"
+# Export signs with the team distribution key, which only signing.keychain lets codesign use unprompted.
+"$HOME/repos/claude-config/mac/bin/signing-keychain"
 xcodegen generate >/dev/null
 
 echo "▸ archiving (Release)"
