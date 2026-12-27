@@ -25,9 +25,14 @@ struct AppConfig {
 /// gating that `AIModel` clamps to. Fails closed: until `apply()` runs,
 /// only Haiku is permitted.
 enum AppGate {
-    /// SHA-256 of the owner's Anthropic API key. Hash only — safe to ship, reveals
-    /// nothing. The owner device is whichever one holds that key.
-    static let ownerKeyHash = "0c4eb3445e20e7d8b5164aca839f65fad2d05683f7556addbf4ca774d9a9c990"
+    /// SHA-256 of each Anthropic API key the owner's devices have held. Hashes only — safe to ship, they
+    /// reveal nothing. The same list as the hub's `CG_OWNER_KEY_SHA256`: a key missing here hides the
+    /// owner's screens, one missing there refuses the owner's writes.
+    static let ownerKeyHashes: Set<String> = [
+        "0c4eb3445e20e7d8b5164aca839f65fad2d05683f7556addbf4ca774d9a9c990",
+        "d32e5e97af51902afd4c979291824914940d9d37641b46954a18f6586f16c8c8",
+        "1c770ede165d3bee84e3cf175e76d85b0fe6074d440410fb23ed4252a918b592",
+    ]
 
     private(set) static var config: AppConfig = .restricted
 
@@ -38,7 +43,7 @@ enum AppGate {
     static func isOwner(_ key: String?) -> Bool {
         guard let key, !key.isEmpty else { return false }
         let hex = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        return hex == ownerKeyHash
+        return ownerKeyHashes.contains(hex)
     }
 
     /// Resolve the bundled-default config from the current key, then the saved Supabase rows over

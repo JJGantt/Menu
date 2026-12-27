@@ -35,8 +35,7 @@ final class RestockStore: ObservableObject {
     }
 
     /// Upsert items; quantity == 0 deletes the row.
-    /// Optimistic: mutates local state synchronously, then writes to Supabase async.
-    /// On failure, refreshes from Supabase to restore truth.
+    /// Optimistic: mutates local state synchronously, then writes through the hub (`write`).
     func apply(_ updates: [[String: Any]]) async throws {
         // Synchronous local mutation — SwiftUI picks this up immediately.
         for u in updates {
@@ -64,47 +63,37 @@ final class RestockStore: ObservableObject {
             }
         }
 
-        // Background network writes.
-        do {
-            for u in updates {
-                guard let pid = u["product_id"] as? String,
-                      let qty = u["quantity"] as? Int else { continue }
-                if qty <= 0 {
-                    try await SupabaseClient.shared.delete(path: "restock_items?product_id=eq.\(pid)")
-                } else {
-                    let kind = (u["product_kind"] as? String) ?? "liquor"
-                    var row: [String: Any] = ["product_id": pid, "product_kind": kind, "quantity": qty]
-                    if let name = u["name"] as? String, !name.isEmpty {
-                        row["name"] = name
-                    }
-                    try await SupabaseClient.shared.upsert(
-                        path: "restock_items",
-                        body: [row],
-                        onConflict: "product_id"
-                    )
-                }
-            }
-        } catch {
-            // Network failed — re-sync to truth so the UI stops lying.
-            await refresh()
-            throw error
-        }
+        try await write(["items": updates.compactMap { u -> [String: Any]? in
+            guard let pid = u["product_id"] as? String, let qty = u["quantity"] as? Int else { return nil }
+            var row: [String: Any] = ["product_id": pid, "product_kind": (u["product_kind"] as? String) ?? "liquor",
+                                      "quantity": max(qty, 0)]
+            if let name = u["name"] as? String, !name.isEmpty { row["name"] = name }
+            return row
+        }])
     }
 
     func remove(_ productId: String) async throws {
         items.removeAll { $0.product_id == productId }
-        do {
-            try await SupabaseClient.shared.delete(path: "restock_items?product_id=eq.\(productId)")
-        } catch {
-            await refresh()
-            throw error
-        }
+        try await write(["items": [["product_id": productId, "quantity": 0] as [String: Any]]])
     }
 
     func clearAll() async throws {
         items.removeAll()
+        try await write(["clear": true])
+    }
+
+    /// The newest change sent. An older one's answer does not hold it yet, so only the newest's is shown.
+    private var newestWrite = 0
+
+    /// One request for the whole change. It answers with the list as saved, which is what shows from then on;
+    /// when it fails the list is read back, so the screen stops showing a change that was not saved.
+    private func write(_ body: [String: Any]) async throws {
+        newestWrite += 1
+        let mine = newestWrite
         do {
-            try await SupabaseClient.shared.delete(path: "restock_items?product_id=neq.__none__")
+            struct Saved: Decodable { let items: [RestockItem] }
+            let saved = try JSONDecoder().decode(Saved.self, from: try await OwnerHub.call("restock", body: body)).items
+            if mine == newestWrite { items = saved }
         } catch {
             await refresh()
             throw error

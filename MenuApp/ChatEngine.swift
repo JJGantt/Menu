@@ -357,9 +357,9 @@ final class ChatEngine {
                 if existing.first?.readonly == true {
                     return "'\(existing.first?.name ?? pid)' is readonly and can't be deleted by the AI."
                 }
-                let rows = try await SupabaseClient.shared.patchReturning(path: "bottles?id=eq.\(pid)", body: ["deleted": true])
+                let found = try await OwnerHub.updateBottle(pid, ["deleted": true])
                 await bottleStore.refreshBottles()
-                if rows.isEmpty { return "Nothing deleted: no product with id '\(pid)'." }
+                if !found { return "Nothing deleted: no product with id '\(pid)'." }
                 return "Deleted '\(existing.first?.name ?? pid)'."
             }
         )
@@ -393,7 +393,7 @@ final class ChatEngine {
                 for k in ["category","varietal","primary_area","primary_row","primary_column","backup_area","backup_row","backup_column"] {
                     if let v = input[k] { row[k] = v }
                 }
-                try await SupabaseClient.shared.upsert(path: "bottles", body: [row], onConflict: "id")
+                try await OwnerHub.call("bottles", body: row)
                 await bottleStore.refreshBottles()
                 guard let b = bottleStore.bottles[row["id"] as? String ?? ""] else {
                     return "Not saved: '\(row["name"] ?? "?")' is not in the catalog after the write."
@@ -416,9 +416,9 @@ final class ChatEngine {
             handler: { input in
                 let wid = (input["bottle_id"] as? String) ?? ""
                 let url = (input["image_url"] as? String) ?? ""
-                let rows = try await SupabaseClient.shared.patchReturning(path: "bottles?id=eq.\(wid)", body: ["image_url": url])
+                let found = try await OwnerHub.updateBottle(wid, ["image_url": url])
                 await bottleStore.refreshBottles()
-                if rows.isEmpty { return "Wine '\(wid)' not found — call add_product first." }
+                if !found { return "Wine '\(wid)' not found — call add_product first." }
                 return "Set image for '\(wid)'."
             }
         )
@@ -440,14 +440,14 @@ final class ChatEngine {
             ],
             handler: { input in
                 let wid = (input["bottle_id"] as? String) ?? ""
-                var patch: [String: Any?] = [:]
+                var patch: [String: Any] = [:]
                 for k in ["name","category","varietal","tasting_notes","food_pairing"] {
                     if let v = input[k] as? String { patch[k] = v }
                 }
                 if patch.isEmpty { return "Nothing to update for '\(wid)'." }
-                let rows = try await SupabaseClient.shared.patchReturning(path: "bottles?id=eq.\(wid)", body: patch)
+                let found = try await OwnerHub.updateBottle(wid, patch)
                 await bottleStore.refreshBottles()
-                if rows.isEmpty { return "Wine '\(wid)' not found." }
+                if !found { return "Wine '\(wid)' not found." }
                 return "Updated '\(wid)': \(patch.keys.sorted().joined(separator: ", "))."
             }
         )

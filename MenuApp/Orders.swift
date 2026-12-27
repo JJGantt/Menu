@@ -29,16 +29,14 @@ final class OrderStore: ObservableObject {
     private(set) var firstModel = "claude-sonnet-5"
     private(set) var secondModel = "claude-sonnet-5"
 
-    private static let base = "https://jared-status-hub.fly.dev/api/cg/orders"
-
     func refresh() async {
-        do { take(try await call("", method: "GET")) } catch { note(error) }
+        do { take(try await OwnerHub.call("orders", method: "GET")) } catch { note(error) }
     }
 
     /// The first pass's items, as heard. Returns the rows as saved, for the second pass to rename.
     func add(_ items: [[String: Any]], heard: String, interactionId: UUID) async throws -> [Order] {
-        let data = try await call("", method: "POST",
-                                  body: ["items": items, "heard": heard, "interaction_id": interactionId.uuidString])
+        let data = try await OwnerHub.call("orders",
+                                           body: ["items": items, "heard": heard, "interaction_id": interactionId.uuidString])
         take(data)
         struct Body: Decodable { let added: [Order] }
         return (try? JSONDecoder().decode(Body.self, from: data).added) ?? []
@@ -46,17 +44,17 @@ final class OrderStore: ObservableObject {
 
     /// The second pass: each row matched to the menu, or marked as looked at and left as heard.
     func standardize(_ updates: [[String: Any]]) async throws {
-        take(try await call("/standardize", method: "POST", body: ["updates": updates]))
+        take(try await OwnerHub.call("orders/standardize", body: ["updates": updates]))
     }
 
     func done(_ id: String) async {
         orders.removeAll { $0.id == id }
-        do { take(try await call("/done", method: "POST", body: ["id": id])) } catch { recover(error) }
+        do { take(try await OwnerHub.call("orders/done", body: ["id": id])) } catch { recover(error) }
     }
 
     func clearAll() async {
         orders = []
-        do { take(try await call("/done", method: "POST", body: ["all": true])) } catch { recover(error) }
+        do { take(try await OwnerHub.call("orders/done", body: ["all": true])) } catch { recover(error) }
     }
 
     private func take(_ data: Data) {
@@ -79,22 +77,6 @@ final class OrderStore: ObservableObject {
     private func recover(_ error: Error) {
         note(error)
         Task { await refresh() }
-    }
-
-    private func call(_ path: String, method: String, body: [String: Any]? = nil) async throws -> Data {
-        guard let key = APIKeyStore.current else { throw AnthropicError.noAPIKey }
-        var r = URLRequest(url: URL(string: Self.base + path)!)
-        r.httpMethod = method
-        r.setValue(key, forHTTPHeaderField: "X-Owner-Key")
-        if let body {
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        }
-        r.timeoutInterval = 20
-        let (data, resp) = try await URLSession.shared.data(for: r)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw AnthropicError.httpError(code, String(data: data, encoding: .utf8) ?? "") }
-        return data
     }
 }
 

@@ -583,7 +583,7 @@ final class BottleStore: ObservableObject {
         }
     }
 
-    // MARK: - Mutations (Supabase)
+    // MARK: - Mutations (through the hub: OwnerHub)
 
     /// Apply a batch of location updates against EXISTING bottles only.
     /// Returns (updated ids, missing ids). Missing ids → caller should suggest add_product.
@@ -593,7 +593,7 @@ final class BottleStore: ObservableObject {
         for u in updates {
             guard let bottleId = u["bottle_id"] as? String ?? u["wine_id"] as? String else { continue }
 
-            var patch: [String: Any?] = [:]
+            var patch: [String: Any] = [:]
             if let p = u["primary"] as? [String: Any] {
                 if let v = p["area"]   as? String { patch["primary_area"]   = v }
                 if let v = p["row"]    as? Int    { patch["primary_row"]    = v }
@@ -606,27 +606,24 @@ final class BottleStore: ObservableObject {
             }
             if patch.isEmpty { continue }
 
-            let rows = try await SupabaseClient.shared.patchReturning(path: "bottles?id=eq.\(bottleId)", body: patch)
-            if rows.isEmpty { missing.append(bottleId) } else { updated.append(bottleId) }
+            if try await OwnerHub.updateBottle(bottleId, patch) { updated.append(bottleId) } else { missing.append(bottleId) }
         }
         await refreshBottles()
         return (updated, missing)
     }
 
     func addArea(_ name: String) async throws {
-        try await SupabaseClient.shared.upsert(path: "bottle_areas",
-            body: [["name": name]], onConflict: "name")
+        try await OwnerHub.call("areas", body: ["action": "add", "name": name])
         await refreshBottles()
     }
 
     func renameArea(_ name: String, to newName: String) async throws {
-        try await SupabaseClient.shared.patch(path: "bottle_areas?name=eq.\(name)",
-            body: ["name": newName])
+        try await OwnerHub.call("areas", body: ["action": "rename", "name": name, "new_name": newName])
         await refreshBottles()
     }
 
     func removeArea(_ name: String) async throws {
-        try await SupabaseClient.shared.delete(path: "bottle_areas?name=eq.\(name)")
+        try await OwnerHub.call("areas", body: ["action": "remove", "name": name])
         await refreshBottles()
     }
 }

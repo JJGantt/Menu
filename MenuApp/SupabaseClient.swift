@@ -1,8 +1,8 @@
 import Foundation
 
-// Lightweight Supabase REST client. Uses the publishable key from Secrets.swift: the app
-// ships to testers, so its key is public, and RLS policies (data-layer migrations 00116,
-// 00149) confine it to this app's own tables.
+// Lightweight Supabase REST client: reads, and the usage log's inserts. Uses the publishable key from
+// Secrets.swift: the app ships to testers, so its key is public. Every change to the restaurant's data
+// goes through the hub instead (OwnerHub).
 struct SupabaseClient {
     static let shared = SupabaseClient()
 
@@ -68,46 +68,11 @@ struct SupabaseClient {
         return nil
     }
 
-    @discardableResult
-    func patch(path: String, body: [String: Any?]) async throws -> Data {
-        // Convert nullable values; Supabase accepts JSON null to clear a column.
-        let clean: [String: Any] = body.mapValues { $0 ?? NSNull() }
-        let data = try JSONSerialization.data(withJSONObject: clean)
-        let (resp, http) = try await URLSession.shared.data(for: request(path, method: "PATCH", body: data, prefer: "return=minimal"))
-        try Self.check(http, data: resp)
-        return resp
-    }
-
-    /// PATCH that returns the affected rows as JSON. Useful for detecting "not found" (empty array).
-    func patchReturning(path: String, body: [String: Any?]) async throws -> [[String: Any]] {
-        let clean: [String: Any] = body.mapValues { $0 ?? NSNull() }
-        let data = try JSONSerialization.data(withJSONObject: clean)
-        let (resp, http) = try await URLSession.shared.data(for: request(path, method: "PATCH", body: data, prefer: "return=representation"))
-        try Self.check(http, data: resp)
-        return (try? JSONSerialization.jsonObject(with: resp) as? [[String: Any]]) ?? []
-    }
-
-    @discardableResult
-    func upsert(path: String, body: [[String: Any]], onConflict: String) async throws -> Data {
-        let data = try JSONSerialization.data(withJSONObject: body)
-        let p = "\(path)?on_conflict=\(onConflict)"
-        let (resp, http) = try await URLSession.shared.data(for: request(p, method: "POST", body: data, prefer: "resolution=merge-duplicates,return=minimal"))
-        try Self.check(http, data: resp)
-        return resp
-    }
-
     /// Plain INSERT. app_logs is insert-only for the anon key, so it cannot upsert.
     @discardableResult
     func insert(path: String, body: [[String: Any]]) async throws -> Data {
         let data = try JSONSerialization.data(withJSONObject: body)
         let (resp, http) = try await URLSession.shared.data(for: request(path, method: "POST", body: data, prefer: "return=minimal"))
-        try Self.check(http, data: resp)
-        return resp
-    }
-
-    @discardableResult
-    func delete(path: String) async throws -> Data {
-        let (resp, http) = try await URLSession.shared.data(for: request(path, method: "DELETE", prefer: "return=minimal"))
         try Self.check(http, data: resp)
         return resp
     }
