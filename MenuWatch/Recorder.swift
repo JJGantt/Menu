@@ -72,9 +72,13 @@ final class Recorder {
     /// **"Talk now."** A short rising chirp from the speaker, played the moment the microphone is live.
     /// The tap drops what it hears until the chirp's own playback-finished callback opens the gate again,
     /// so the clip starts after the chirp and never contains it.
+    ///
+    /// The gate opens by itself a second after the chirp's length: a callback that never comes would
+    /// otherwise drop the whole recording, leaving a clip of normal length with no audio in it.
     func cue() {
-        gate.closed = true
-        player.scheduleBuffer(Self.chirp, completionCallbackType: .dataPlayedBack) { [gate] _ in gate.closed = false }
+        let length = Double(Self.chirp.frameLength) / Self.chirp.format.sampleRate
+        gate.close(for: length + 1)
+        player.scheduleBuffer(Self.chirp, completionCallbackType: .dataPlayedBack) { [gate] _ in gate.open() }
         player.play()
     }
 
@@ -116,7 +120,7 @@ final class Recorder {
         self.sink = nil
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
-        gate.closed = false
+        gate.open()
         engine.stop()
         // Hand the session back rather than just dropping it, so nothing is left looking like an app
         // holding the audio route.
@@ -187,16 +191,5 @@ private final class Sink: @unchecked Sendable {
             // Starved bitrates cost Whisper words (status-hub HUB-INTERNALS, the phone's VOICE_BPS).
                     AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ], commonFormat: .pcmFormatFloat32, interleaved: false)
-    }
-}
-
-/// Whether the tap is dropping audio while the chirp sounds. Written on the main actor and in the
-/// player's callback, read on the audio thread, so it is only touched under its lock.
-private final class CueGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    var closed: Bool {
-        get { lock.withLock { value } }
-        set { lock.withLock { value = newValue } }
     }
 }

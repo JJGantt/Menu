@@ -56,6 +56,7 @@
 		BC89DB30B32E67CBB53272D3 /* MenuModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22AD760F0CE05E254709F422 /* MenuModels.swift */; };
 		BE5C65431F3BEA55E07783F9 /* ConfigModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F76F497D15DF13353AB552 /* ConfigModels.swift */; };
 		BE6CFEE452DF95C0139CEFE1 /* CocktailModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34F05DC25F62F4315AC66A53 /* CocktailModels.swift */; };
+		C20016F0824ED13BEC185774 /* CueGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D07E2ECEA7993E9FE8E3C79 /* CueGate.swift */; };
 		C34E0C77C07468B905DE0324 /* RestockModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A64E8D91E511729CD41646 /* RestockModels.swift */; };
 		C63678395400A24865094FDF /* SeasonalProgramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F568ADB64F6F1B934885C3D /* SeasonalProgramView.swift */; };
 		C8B0DF1C37C1E97BB9E7B6E9 /* LiquorListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA4214A61372A61820DEC1D /* LiquorListView.swift */; };
@@ -145,6 +146,7 @@
 		7A12FCD359229A535EEC3C92 /* WatchChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChatView.swift; sourceTree = "<group>"; };
 		7A9A13A42F42E68D62E6D5EF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7C1B4759428DB3198FD77FA0 /* RemoteImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteImage.swift; sourceTree = "<group>"; };
+		7D07E2ECEA7993E9FE8E3C79 /* CueGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CueGate.swift; sourceTree = "<group>"; };
 		84AD8B2B3CC3A38BB1606480 /* WineDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineDetailView.swift; sourceTree = "<group>"; };
 		888D0B33E63AC07DFF449264 /* MenuWatchWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuWatchWidgets.swift; sourceTree = "<group>"; };
 		8BEE6B6B9B0D36176A90EDBE /* APIKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIKeyStore.swift; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 			children = (
 				0F312A5D9E609E64842A5273 /* Assets.xcassets */,
 				47299703DB80CFC80681FA1D /* Connectivity.swift */,
+				7D07E2ECEA7993E9FE8E3C79 /* CueGate.swift */,
 				8C307C35211A5BFC0D0A0C47 /* Info.plist */,
 				F94B028D80681A2858E746B6 /* MenuWatchApp.swift */,
 				FE166629FFD816BA8D698AFF /* OrderOutbox.swift */,
@@ -441,6 +444,7 @@
 				BE6CFEE452DF95C0139CEFE1 /* CocktailModels.swift in Sources */,
 				BE5C65431F3BEA55E07783F9 /* ConfigModels.swift in Sources */,
 				51E308AB541B5224A1734863 /* Connectivity.swift in Sources */,
+				C20016F0824ED13BEC185774 /* CueGate.swift in Sources */,
 				BC89DB30B32E67CBB53272D3 /* MenuModels.swift in Sources */,
 				EECFCA6F90719A0C892E2EB1 /* MenuWatchApp.swift in Sources */,
 				9B84E9521BE4C9A707EAB95B /* OpenAppIntent.swift in Sources */,

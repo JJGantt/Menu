@@ -16,6 +16,8 @@ Every build reaches his iPhone and watch through TestFlight: `./scripts/release.
 
 To check that a change compiles first, build unsigned — `xcodegen generate` if `project.yml` changed, then `xcodebuild -project Menu.xcodeproj -scheme Menu -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build`.
 
+The recorder's chirp gate has a test that needs no watch: `scripts/test_cue_gate.sh`, on the Mac.
+
 **Checking it in the simulator:** an unsigned build cannot use the keychain, so the assistant reports no API key. Sign it ad hoc instead (`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=` against a simulator destination) and a Debug build seeds the key from `Secrets.swift`. Debug builds take launch arguments so nothing has to be typed or tapped: `-simSection cocktails` opens a tab, `-simSearch ribeye` searches, `-simAsk "<question>"` asks the assistant once the catalog is in (`xcrun simctl launch <sim> com.jaredgantt.CapitalGrille -simAsk "…"`, then `xcrun simctl io <sim> screenshot`). The answer also lands in `app_logs`.
 
 ## Watch install gotcha — "Could not install at this time"
