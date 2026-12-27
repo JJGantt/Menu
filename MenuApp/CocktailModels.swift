@@ -66,9 +66,7 @@ func cocktailSkeleton(_ cocktails: [Cocktail]) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// Whether a drink matches a search: every field that says what is in it, the garnish and method included.
 func cocktailMatches(_ c: Cocktail, query q: String) -> Bool {
-    if c.name.lowercased().contains(q) { return true }
-    if let glass = c.glass?.lowercased(), glass.contains(q) { return true }
-    if c.ingredients.contains(where: { $0.name.lowercased().contains(q) }) { return true }
-    return false
+    ([c.name, c.glass, c.garnish, c.service] + c.ingredients.map(\.name) + c.prep).contains { textMatches($0, q) }
 }

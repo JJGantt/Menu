@@ -17,8 +17,10 @@ struct SupabaseClient {
 
     enum SBError: Error, LocalizedError {
         case http(Int, String)
+        case unusable
         var errorDescription: String? {
             switch self {
+            case .unusable: return "Supabase answered with nothing"
             case .http(let code, let body): return "Supabase HTTP \(code): \(body)"
             }
         }
@@ -49,12 +51,20 @@ struct SupabaseClient {
     /// `key`; when the request fails, the saved copy is returned instead, and failing that the copy
     /// `scripts/seed.sh` put in the bundle at build time (`Seed/<key>.json`). Nil only when none exist.
     func getCached<T: Decodable>(path: String, key: String, usable: (T) -> Bool = { _ in true }) async -> T? {
-        if let fetched = try? await URLSession.shared.data(for: request(path, method: "GET")),
-           (try? Self.check(fetched.1, data: fetched.0)) != nil,
-           case let data = fetched.0,
-           let value = try? JSONDecoder().decode(T.self, from: data), usable(value) {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request(path, method: "GET"))
+            try Self.check(response, data: data)
+            let value = try JSONDecoder().decode(T.self, from: data)
+            guard usable(value) else { throw SBError.unusable }
             ResponseCache.save(data, key: key)
             return value
+        } catch is URLError {
+            // No network: the saved copy is what this read is for.
+        } catch is CancellationError {
+        } catch {
+            // The database answered and the app could not use it (a refused read, a row that does not decode),
+            // so every device would go on showing its old copy with nothing to say so.
+            await AppLogger.shared.failure("read_failed", error, what: key, oncePerLaunch: true)
         }
         return cached(key: key)
     }

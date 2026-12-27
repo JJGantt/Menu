@@ -15,20 +15,35 @@ final class OrderOutbox: ObservableObject {
         let file: String
         let duration: TimeInterval
         let recordedAt: Date
+        /// The hub said nothing can be heard in it. It stays listed until he throws it away, but is not sent
+        /// again: it would only be refused again, and hold up every recording behind it.
+        var refused: Bool?
     }
 
     @Published private(set) var items: [Item] = []
 
+    /// The next recording worth sending, oldest first.
+    var next: Item? { items.first { $0.refused != true } }
+
     private let dir: URL
     private var index: URL { dir.appendingPathComponent("index.json") }
 
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(base: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]) {
         dir = base.appendingPathComponent("unsent-orders", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let saved = (try? Data(contentsOf: index)).flatMap { try? JSONDecoder().decode([Item].self, from: $0) } ?? []
         // A clip whose file has gone cannot be sent, so its row is dropped rather than shown forever.
         items = saved.filter { FileManager.default.fileExists(atPath: url(of: $0).path) }
+        // A clip the index does not name (the app died before the index was written, or the index cannot be read)
+        // is an order all the same. Its length is worked out from its size: a clip is about 9 KB a second.
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .creationDateKey])) ?? []
+        for file in files where file.pathExtension == "m4a" && !items.contains(where: { $0.file == file.lastPathComponent }) {
+            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
+            let about = try? file.resourceValues(forKeys: [.fileSizeKey, .creationDateKey])
+            items.append(Item(id: id, file: file.lastPathComponent, duration: Double(about?.fileSize ?? 0) / 9_000,
+                              recordedAt: about?.creationDate ?? Date()))
+        }
+        items.sort { $0.recordedAt < $1.recordedAt }
     }
 
     func url(of item: Item) -> URL { dir.appendingPathComponent(item.file) }
@@ -36,9 +51,10 @@ final class OrderOutbox: ObservableObject {
     func clip(of item: Item) -> Recorder.Clip { .init(url: url(of: item), duration: item.duration) }
 
     /// Moves the clip in and lists it. Oldest first, so they go again in the order they were taken.
-    func keep(_ clip: Recorder.Clip, id: UUID) {
+    func keep(_ clip: Recorder.Clip, id: UUID, refused: Bool = false) {
         guard !items.contains(where: { $0.id == id }) else { return }
-        let item = Item(id: id, file: id.uuidString + ".m4a", duration: clip.duration, recordedAt: Date())
+        let item = Item(id: id, file: id.uuidString + ".m4a", duration: clip.duration, recordedAt: Date(),
+                        refused: refused ? true : nil)
         do {
             try FileManager.default.moveItem(at: clip.url, to: url(of: item))
         } catch {
@@ -46,6 +62,13 @@ final class OrderOutbox: ObservableObject {
             return
         }
         items.append(item)
+        save(id)
+    }
+
+    /// Leaves the clip listed and passes over it from now on.
+    func refuse(_ id: UUID) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].refused = true
         save(id)
     }
 

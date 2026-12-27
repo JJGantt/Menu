@@ -34,7 +34,7 @@ struct SeasonalProgramView: View {
     private var filteredSections: [SeasonalSection] {
         program.sections.compactMap { section in
             let resolvedDishes = section.dishes.map { resolved($0) }
-            let shown = q.isEmpty ? resolvedDishes : resolvedDishes.filter { seasonalDishMatches($0, query: q) }
+            let shown = q.isEmpty ? resolvedDishes : resolvedDishes.filter { dishMatches($0, query: q) }
             return shown.isEmpty ? nil
                 : SeasonalSection(title: section.title, paired_wines: section.paired_wines, dishes: shown)
         }

@@ -18,12 +18,17 @@ final class RestockStore: ObservableObject {
     /// The first fetch has landed: before it, an empty `items` means "not known yet", not an empty list.
     @Published private(set) var loaded = false
 
+    /// Reads the list, or throws and leaves it as it was.
+    func fetch() async throws {
+        let rows: [RestockItem] = try await SupabaseClient.shared.get(path: "restock_items?select=*&order=added_at.asc")
+        items = rows
+        loadError = nil
+        loaded = true
+    }
+
     func refresh() async {
         do {
-            let rows: [RestockItem] = try await SupabaseClient.shared.get(path: "restock_items?select=*&order=added_at.asc")
-            self.items = rows
-            self.loadError = nil
-            self.loaded = true
+            try await fetch()
         } catch is CancellationError {
             // View was torn down mid-fetch (tab switch, etc.) — not a real error.
             return
@@ -37,6 +42,7 @@ final class RestockStore: ObservableObject {
     /// Upsert items; quantity == 0 deletes the row.
     /// Optimistic: mutates local state synchronously, then writes through the hub (`write`).
     func apply(_ updates: [[String: Any]]) async throws {
+        let before = items
         // Synchronous local mutation — SwiftUI picks this up immediately.
         for u in updates {
             guard let pid = u["product_id"] as? String,
@@ -69,25 +75,28 @@ final class RestockStore: ObservableObject {
                                       "quantity": max(qty, 0)]
             if let name = u["name"] as? String, !name.isEmpty { row["name"] = name }
             return row
-        }])
+        }], before: before)
     }
 
     func remove(_ productId: String) async throws {
+        let before = items
         items.removeAll { $0.product_id == productId }
-        try await write(["items": [["product_id": productId, "quantity": 0] as [String: Any]]])
+        try await write(["items": [["product_id": productId, "quantity": 0] as [String: Any]]], before: before)
     }
 
     func clearAll() async throws {
+        let before = items
         items.removeAll()
-        try await write(["clear": true])
+        try await write(["clear": true], before: before)
     }
 
     /// The newest change sent. An older one's answer does not hold it yet, so only the newest's is shown.
     private var newestWrite = 0
 
     /// One request for the whole change. It answers with the list as saved, which is what shows from then on;
-    /// when it fails the list is read back, so the screen stops showing a change that was not saved.
-    private func write(_ body: [String: Any]) async throws {
+    /// when it fails the list goes back to `before` and is read again, so the screen stops showing a change that
+    /// was not saved even when the read fails too.
+    private func write(_ body: [String: Any], before: [RestockItem]) async throws {
         newestWrite += 1
         let mine = newestWrite
         do {
@@ -95,6 +104,8 @@ final class RestockStore: ObservableObject {
             let saved = try JSONDecoder().decode(Saved.self, from: try await OwnerHub.call("restock", body: body)).items
             if mine == newestWrite { items = saved }
         } catch {
+            if mine == newestWrite { items = before }
+            await AppLogger.shared.failure("restock_save_failed", error)
             await refresh()
             throw error
         }

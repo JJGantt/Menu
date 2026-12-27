@@ -124,6 +124,9 @@ struct DishDetailView: View {
                     if let portion = dish.portion, !portion.isEmpty {
                         FieldIngredientsView(label: "Portion", items: portion)
                     }
+                    ForEach(dish.extra?.named ?? [], id: \.name) { list in
+                        FieldIngredientsView(label: list.name, items: list.items)
+                    }
                     if let garnish = dish.garnish, !garnish.isEmpty {
                         FieldIngredientsView(label: "Garnish", items: garnish)
                     }

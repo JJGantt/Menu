@@ -68,6 +68,8 @@ struct AnthropicClient {
                 await MainActor.run { onText(snapshot) }
             }
         }
+        // Why the answer stopped short of its end, if it did: the length limit, a refusal, or the turns running out.
+        var cutOff: String? = "turn limit"
         for _ in 0..<6 {
             shown = ""
             let started = Date()
@@ -114,6 +116,7 @@ struct AnthropicClient {
                 continue
             }
             if response.stopReason != "tool_use" {
+                cutOff = response.stopReason == "end_turn" ? nil : (response.stopReason ?? "no stop reason")
                 break
             }
 
@@ -173,13 +176,24 @@ struct AnthropicClient {
             // `finishAfterTools`: the tools ARE the answer (the order list), so once they have all
             // succeeded there is nothing for another round trip to say. A failed one goes back to the
             // model to be fixed.
-            if finishAfterTools && !toolResults.contains(where: { $0["is_error"] as? Bool == true }) { break }
+            if finishAfterTools && !toolResults.contains(where: { $0["is_error"] as? Bool == true }) {
+                cutOff = nil
+                break
+            }
         }
         // Clear activity once we're returning the final answer.
         if let onActivity {
             await MainActor.run { onActivity(nil) }
         }
-        let answer = collectedText.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var answer = collectedText.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // A list that stops part way looks complete, so an answer that was cut off ends in an ellipsis.
+        if let cutOff {
+            answer += "…"
+            await AppLogger.shared.record(.init(
+                timestamp: Date(), interactionId: interactionId, sessionId: sessionId,
+                backend: "api", kind: "answer_cut_off", toolName: nil, input: nil, output: nil,
+                error: cutOff, latencyMs: nil, tokensIn: nil, tokensOut: nil, userInput: nil, finalAnswer: nil))
+        }
         return ChatTurn(question: question, answer: answer, tools: traces)
     }
 

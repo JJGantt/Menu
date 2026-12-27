@@ -30,37 +30,39 @@ final class OrderStore: ObservableObject {
     private(set) var secondModel = "claude-sonnet-5"
 
     func refresh() async {
-        do { take(try await OwnerHub.call("orders", method: "GET")) } catch { note(error) }
+        do { try take(try await OwnerHub.call("orders", method: "GET")) } catch { note(error) }
     }
 
     /// The first pass's items, as heard. Returns the rows as saved, for the second pass to rename.
     func add(_ items: [[String: Any]], heard: String, interactionId: UUID) async throws -> [Order] {
         let data = try await OwnerHub.call("orders",
                                            body: ["items": items, "heard": heard, "interaction_id": interactionId.uuidString])
-        take(data)
+        try take(data)
         struct Body: Decodable { let added: [Order] }
-        return (try? JSONDecoder().decode(Body.self, from: data).added) ?? []
+        return try JSONDecoder().decode(Body.self, from: data).added
     }
 
     /// The second pass: each row matched to the menu, or marked as looked at and left as heard.
     func standardize(_ updates: [[String: Any]]) async throws {
-        take(try await OwnerHub.call("orders/standardize", body: ["updates": updates]))
+        try take(try await OwnerHub.call("orders/standardize", body: ["updates": updates]))
     }
 
     func done(_ id: String) async {
+        let before = orders
         orders.removeAll { $0.id == id }
-        do { take(try await OwnerHub.call("orders/done", body: ["id": id])) } catch { recover(error) }
+        do { try take(try await OwnerHub.call("orders/done", body: ["id": id])) } catch { recover(error, before: before) }
     }
 
     func clearAll() async {
+        let before = orders
         orders = []
-        do { take(try await OwnerHub.call("orders/done", body: ["all": true])) } catch { recover(error) }
+        do { try take(try await OwnerHub.call("orders/done", body: ["all": true])) } catch { recover(error, before: before) }
     }
 
-    private func take(_ data: Data) {
+    private func take(_ data: Data) throws {
         struct Models: Decodable { let first: String; let second: String }
         struct Body: Decodable { let orders: [Order]; let models: Models? }
-        guard let body = try? JSONDecoder().decode(Body.self, from: data) else { return }
+        let body = try JSONDecoder().decode(Body.self, from: data)
         orders = body.orders
         if let m = body.models { firstModel = m.first; secondModel = m.second }
         loaded = true
@@ -70,11 +72,13 @@ final class OrderStore: ObservableObject {
     private func note(_ error: Error) {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
         loadError = error.localizedDescription
+        Task { await AppLogger.shared.failure("orders_list_failed", error) }
     }
 
-    /// A write that failed after the list was changed on screen: the list is read back once, so what
-    /// shows is what is stored. A failed read is only noted; it does not read again.
-    private func recover(_ error: Error) {
+    /// A write that failed after the list was changed on screen: the rows come back at once, since an order
+    /// that is not done must not look done, then the list is read again so what shows is what is stored.
+    private func recover(_ error: Error, before: [Order]) {
+        orders = before
         note(error)
         Task { await refresh() }
     }
@@ -103,15 +107,22 @@ enum OrderTaker {
         var errorDescription: String? { "No \(key) rules in app_content/system_prompt" }
     }
 
+    /// The first pass ended without `add_orders` having gone through: nothing says whether anything was ordered.
+    struct NotTaken: LocalizedError {
+        var errorDescription: String? { "The model did not call add_orders" }
+    }
+
     private static func rules(_ key: String) async throws -> String {
         guard let block = await ChatEngine.fetchPromptBlocks()?[key], !block.isEmpty else { throw MissingRules(key: key) }
         return ChatEngine.fill(block)
     }
 
-    /// The first pass. Returns the rows it wrote, as saved.
+    /// The first pass. Returns the rows it wrote, as saved; none when the model said nothing new was ordered.
+    /// Throws whenever that is not known (the call never came, was cut short, or kept failing), so the caller
+    /// keeps the recording's words instead of dropping an order.
     static func write(_ heard: String, store: OrderStore, interactionId: UUID, sessionId: String) async throws -> [Order] {
         let firstRules = try await rules("orders_heard")
-        final class Box: @unchecked Sendable { var rows: [Order] = [] }
+        final class Box: @unchecked Sendable { var rows: [Order]?; var error: Error? }
         let box = Box()
         let tool = AnthropicTool(
             name: "add_orders",
@@ -135,14 +146,21 @@ enum OrderTaker {
                 "required": ["items"],
             ],
             handler: { input in
-                let items: [[String: Any]] = ((input["items"] as? [[String: Any]]) ?? []).compactMap { i in
+                guard let sent = input["items"] as? [[String: Any]] else { throw NotTaken() }
+                let items: [[String: Any]] = sent.compactMap { i in
                     guard let name = (i["name"] as? String)?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
                     var item: [String: Any] = ["name": name, "qty": max(1, i["qty"] as? Int ?? 1)]
                     if let note = i["note"] as? String, !note.isEmpty { item["note"] = note }
                     return item
                 }
-                guard !items.isEmpty else { return "Nothing new." }
-                box.rows = try await store.add(items, heard: heard, interactionId: interactionId)
+                if items.isEmpty {
+                    if box.rows == nil { box.rows = [] }
+                    return "Nothing new."
+                }
+                do { box.rows = try await store.add(items, heard: heard, interactionId: interactionId) } catch {
+                    box.error = error
+                    throw error
+                }
                 return "Added \(items.count)."
             }
         )
@@ -150,7 +168,8 @@ enum OrderTaker {
             question: heard, history: [], systemStable: firstRules, systemDynamic: recent(store.orders),
             tools: [tool], interactionId: interactionId, sessionId: sessionId,
             finishAfterTools: true, model: store.firstModel)
-        return box.rows
+        guard let rows = box.rows else { throw box.error ?? NotTaken() }
+        return rows
     }
 
     /// The second pass, over the rows the first one wrote.
@@ -202,7 +221,7 @@ enum OrderTaker {
                         if let b = byId[id] { u["kind"] = b.kind == "wine" ? "wine" : "liquor"; u["item_id"] = b.id; u["name"] = b.displayName }
                     default: break
                     }
-                    if u["item_id"] != nil, let note = r["note"] as? String { u["note"] = note.isEmpty ? NSNull() : note }
+                    if u["item_id"] != nil, let note = r["note"] as? String, !note.isEmpty { u["note"] = note }
                     updates[row] = u
                 }
                 // A row the model left out is looked at all the same: it stays as heard.

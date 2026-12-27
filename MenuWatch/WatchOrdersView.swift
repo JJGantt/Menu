@@ -311,6 +311,9 @@ struct WatchOrdersView: View {
             case .unsent:
                 outbox.keep(clip, id: id)
                 VoiceLog.record("orders_kept_unsent", id: id, sessionId: sessionId, ends: true)
+            case .unreadable:
+                outbox.keep(clip, id: id, refused: true)
+                VoiceLog.record("orders_kept_unreadable", id: id, sessionId: sessionId, ends: true)
             case .cancelled, .empty:
                 try? FileManager.default.removeItem(at: clip.url)
             }
@@ -322,12 +325,13 @@ struct WatchOrdersView: View {
         }
     }
 
-    enum Outcome { case listed, empty, unsent, cancelled }
+    enum Outcome { case listed, empty, unsent, unreadable, cancelled }
 
     /// **The whole path for one recording**: the hub transcribes it, the first pass lists what was
     /// ordered (the success tap), the second matches it to the menu. Used for a fresh recording and for
     /// an unsent one going again, under its original id. Leaves the clip where it is; the caller deletes
-    /// or keeps it by the outcome. `.unsent` means it never became text, so it is worth sending again.
+    /// or keeps it by the outcome. `.unsent` means it never became text, so it is worth sending again;
+    /// `.unreadable`, that the hub answered there is no audio in it to read (422), so it is not.
     private func take(_ clip: Recorder.Clip, id: UUID) async -> Outcome {
         let sent = Date()
         func elapsed() -> Int { Int(Date().timeIntervalSince(sent) * 1000) }
@@ -345,6 +349,7 @@ struct WatchOrdersView: View {
             }
             VoiceLog.record("voice_transcribe_failed", id: id, sessionId: sessionId, error: String(describing: error),
                             latencyMs: elapsed())
+            if case Transcriber.Failure.http(422) = error { return .unreadable }
             return .unsent
         }
         guard !words.isEmpty else {
@@ -401,17 +406,22 @@ struct WatchOrdersView: View {
     /// Sends the unsent recordings again, oldest first, then has the menu pass look at any row it never
     /// reached. Runs on the moments a send could newly work (the network back, the app in front, an order
     /// just landed), never on a timer; it stops at the first recording that still cannot go, and waits for
-    /// the next of those moments.
+    /// the next of those moments. An unreadable one is passed over for good.
     private func catchUp() {
         guard !catchingUp, phase == .active else { return }
         catchingUp = true
         Task {
             defer { catchingUp = false }
-            while let item = outbox.items.first {
+            while let item = outbox.next {
                 let outcome = await take(outbox.clip(of: item), id: item.id)
                 if outcome == .unsent {
                     await AppLogger.shared.flush(item.id)
                     break
+                }
+                if outcome == .unreadable {
+                    outbox.refuse(item.id)
+                    await AppLogger.shared.flush(item.id)
+                    continue
                 }
                 outbox.remove(item.id)
             }

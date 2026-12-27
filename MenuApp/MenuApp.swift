@@ -8,6 +8,7 @@ struct MenuApp: App {
         // let Supabase override it in the background if a config row exists.
         AppGate.apply()
         Task { await AppGate.refreshFromSupabase() }
+        Task { await AppLogger.shared.sendFailures() }
         WatchKeySync.activate()
         #if DEBUG
         // Diagnostic heartbeat — DEBUG only so TestFlight/App Store builds

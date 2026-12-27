@@ -86,7 +86,7 @@ func bottleMatches(_ b: Bottle, query q: String) -> Bool {
     let fields: [String?] = [b.name, b.tasting_notes, b.talking_points, b.producer,
                              b.producer_parent, b.varietal, b.category, b.location,
                              b.pairing_style, b.food_pairing, b.grape_detail]
-    return fields.contains { ($0 ?? "").lowercased().contains(q) }
+    return (fields + (b.grapes ?? [])).contains { textMatches($0, q) }
 }
 
 struct BottleArea: Codable, Identifiable, Hashable {

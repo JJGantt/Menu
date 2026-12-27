@@ -255,7 +255,7 @@ final class ChatEngine {
                 if matched.isEmpty { return "No dishes found in section '\(section!)'. Try calling without a section to see available section names." }
                 let enc = JSONEncoder()
                 enc.outputFormatting = [.prettyPrinted]
-                if let data = try? enc.encode(matched.map(\.forModel)), let s = String(data: data, encoding: .utf8) { return s }
+                if let data = try? enc.encode(matched.map(\.detailForModel)), let s = String(data: data, encoding: .utf8) { return s }
                 return "(encode error)"
             }
         )
@@ -270,17 +270,20 @@ final class ChatEngine {
             ],
             handler: { input in
                 _ = input
-                let programs = await menuStore.menu?.seasonal_programs ?? []
+                let menu = await menuStore.menu
+                let programs = menu?.seasonal_programs ?? []
                 guard !programs.isEmpty else { return "(no seasonal programs running)" }
                 // Objective facts only, as for the regular menu and the bottles: no wine descriptions,
                 // tasting notes or suggested pairings, and no section's paired wines.
                 struct Wine: Encodable { let name: String; let producer: String?; let region: String?; let varietal: String? }
                 struct Section: Encodable { let title: String; let dishes: [Dish] }
                 struct Program: Encodable { let meta: SeasonalProgramMeta; let wines: [Wine]; let sections: [Section] }
+                // A dish that is also on the regular menu comes with that entry's details, as on the app's screens.
+                let twins = menu.map(fullMenuDishIndex) ?? [:]
                 let shown = programs.map { p in
                     Program(meta: p.meta,
                             wines: p.wines.map { Wine(name: $0.name, producer: $0.producer, region: $0.region, varietal: $0.varietal) },
-                            sections: p.sections.map { Section(title: $0.title, dishes: $0.dishes.map(\.forModel)) })
+                            sections: p.sections.map { Section(title: $0.title, dishes: $0.dishes.map { resolveSeasonalDish($0, using: twins).detailForModel }) })
                 }
                 let enc = JSONEncoder()
                 enc.outputFormatting = [.prettyPrinted]
@@ -353,7 +356,8 @@ final class ChatEngine {
             handler: { input in
                 let pid = (input["id"] as? String) ?? ""
                 struct Row: Decodable { let readonly: Bool?; let name: String? }
-                let existing: [Row] = (try? await SupabaseClient.shared.get(path: "bottles?id=eq.\(pid)&select=readonly,name")) ?? []
+                let enc = pid.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_"))) ?? pid
+                let existing: [Row] = try await SupabaseClient.shared.get(path: "bottles?id=eq.\(enc)&select=readonly,name")
                 if existing.first?.readonly == true {
                     return "'\(existing.first?.name ?? pid)' is readonly and can't be deleted by the AI."
                 }
@@ -456,7 +460,8 @@ final class ChatEngine {
         // against a stale copy, and returns what each item went from and to, so an answer reports the change
         // itself instead of working it out from a list that already holds the new item.
         func saveRestock(_ raw: [[String: Any]]) async throws -> [String] {
-            await restockStore.refresh()
+            // Without a fresh list there is no telling what a count should become, so nothing is saved.
+            try await restockStore.fetch()
             let was = Dictionary(restockStore.items.map { ($0.product_id, $0.quantity) }, uniquingKeysWith: { a, _ in a })
             let updates = raw.map { u -> [String: Any] in
                 let pid = u["product_id"] as! String
@@ -547,7 +552,7 @@ final class ChatEngine {
             handler: { input in
                 let cabinet = (input["cabinet"] as? String) ?? ""
                 let enc = cabinet.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cabinet
-                let cabs: [CabinetRow] = (try? await SupabaseClient.shared.get(path: "cabinets?select=id,name,note&order=sort_order.asc")) ?? []
+                let cabs: [CabinetRow] = try await SupabaseClient.shared.get(path: "cabinets?select=id,name,note&order=sort_order.asc")
                 guard cabs.contains(where: { $0.id == cabinet }) else {
                     return "Nothing saved: unknown cabinet. Cabinets: " + cabs.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")
                 }

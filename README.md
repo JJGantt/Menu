@@ -12,7 +12,8 @@ the full reference: architecture, data model, release process.
    is only read by debug builds; release builds take it from Settings on the phone, which syncs it to
    the watch.
 2. `xcodegen generate` (the project is generated from `project.yml`).
-3. Ship to devices with `./scripts/release.sh` (TestFlight). See `CLAUDE.md`.
+3. `scripts/test_app.sh` runs the tests on the Mac: no device or simulator.
+4. Ship to devices with `./scripts/release.sh` (TestFlight). See `CLAUDE.md`.
 
 ## Assistant
 

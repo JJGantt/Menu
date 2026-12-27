@@ -228,9 +228,10 @@ struct ContentView: View {
         let foodCount: Int = {
             guard let menu = store.menu else { return 0 }
             var n = menu.allDishes.filter { dishMatches($0, query: q) }.count
+            let twins = fullMenuDishIndex(menu)
             for program in menu.seasonal_programs {
                 n += program.wines.filter { seasonalWineMatches($0, query: q) }.count
-                n += program.sections.reduce(0) { $0 + $1.dishes.filter { seasonalDishMatches($0, query: q) }.count }
+                n += program.sections.reduce(0) { $0 + $1.dishes.filter { dishMatches(resolveSeasonalDish($0, using: twins), query: q) }.count }
             }
             return n
         }()

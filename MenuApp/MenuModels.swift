@@ -79,12 +79,13 @@ struct Dish: Codable, Identifiable, Hashable {
     let questions_to_ask: [String]?
     let production_time: String?
     let station: String?
-    let notes: [String]?
+    var notes: [String]?
     let talking_points: [String]?
     let sizes: [String: String]?
     let variants: [String: String]?
     let tasting_notes: String?
     let ingredients: DishIngredients?
+    let extra: DishExtra?
 
     func hash(into hasher: inout Hasher) { hasher.combine(name) }
     static func == (lhs: Dish, rhs: Dish) -> Bool { lhs.name == rhs.name }
@@ -95,7 +96,8 @@ struct Dish: Codable, Identifiable, Hashable {
          portion: [Ingredient]? = nil, garnish: [Ingredient]? = nil, to_bring: [String]? = nil,
          questions_to_ask: [String]? = nil, production_time: String? = nil, station: String? = nil,
          notes: [String]? = nil, talking_points: [String]? = nil, sizes: [String: String]? = nil,
-         variants: [String: String]? = nil, tasting_notes: String? = nil, ingredients: DishIngredients? = nil) {
+         variants: [String: String]? = nil, tasting_notes: String? = nil, ingredients: DishIngredients? = nil,
+         extra: DishExtra? = nil) {
         self.name = name
         self.section = section
         self.page = page
@@ -118,13 +120,14 @@ struct Dish: Codable, Identifiable, Hashable {
         self.variants = variants
         self.tasting_notes = tasting_notes
         self.ingredients = ingredients
+        self.extra = extra
     }
 
     enum CodingKeys: String, CodingKey {
         case name, section, page, price, calories, serves, menu_name, description,
              image, serving_piece, portion, garnish, to_bring, questions_to_ask,
              production_time, station, notes, talking_points, sizes, variants, tasting_notes,
-             ingredients
+             ingredients, extra
     }
 
     init(from decoder: Decoder) throws {
@@ -158,6 +161,7 @@ struct Dish: Codable, Identifiable, Hashable {
         variants = try c.decodeIfPresent([String: String].self, forKey: .variants)
         tasting_notes = try c.decodeIfPresent(String.self, forKey: .tasting_notes)
         ingredients = try c.decodeIfPresent(DishIngredients.self, forKey: .ingredients)
+        extra = try c.decodeIfPresent(DishExtra.self, forKey: .extra)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -184,6 +188,7 @@ struct Dish: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(variants, forKey: .variants)
         try c.encodeIfPresent(tasting_notes, forKey: .tasting_notes)
         try c.encodeIfPresent(ingredients, forKey: .ingredients)
+        try c.encodeIfPresent(extra, forKey: .extra)
     }
 }
 
@@ -196,7 +201,25 @@ extension Dish {
              menu_name: menu_name, image: image, serving_piece: serving_piece, portion: portion,
              garnish: garnish, to_bring: to_bring, questions_to_ask: questions_to_ask,
              production_time: production_time, station: station, notes: notes, sizes: sizes,
-             variants: variants, ingredients: ingredients)
+             variants: variants, ingredients: ingredients, extra: extra)
+    }
+
+    /// The dish as the chat model may see it when it asks for the details: `forModel`, with a dish that has
+    /// no ingredients recorded saying so, or their absence reads as the dish not containing something.
+    var detailForModel: Dish {
+        guard !hasIngredientList else { return forModel }
+        var d = forModel
+        d.notes = (d.notes ?? []) + [Dish.noIngredientList]
+        return d
+    }
+
+    static let noIngredientList = "NO INGREDIENT LIST RECORDED: what is in this dish, allergens included, is not known from this data"
+
+    /// Whether what goes in the dish is recorded: a portion list, a composed ingredient list, or an extra one.
+    var hasIngredientList: Bool {
+        !(portion ?? []).isEmpty || !(extra?.lists ?? [:]).isEmpty
+            || [ingredients?.rub, ingredients?.crust, ingredients?.finishing, ingredients?.components]
+                .contains { !($0 ?? []).isEmpty }
     }
 }
 
@@ -216,6 +239,40 @@ struct DishIngredients: Codable, Hashable {
     let crust: [String]?
     let components: [String]?
     let note: String?
+}
+
+// MARK: - DishExtra (`menu_dishes.extra`)
+
+/// A dish's further ingredient lists by name (`baked_stuffed_lobster_portions`): a second preparation sold
+/// under the same dish, with its own ingredients. Anything else in the column is passed over.
+struct DishExtra: Codable, Hashable {
+    let lists: [String: [Ingredient]]
+
+    private struct Key: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(lists: [String: [Ingredient]]) { self.lists = lists }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        var out: [String: [Ingredient]] = [:]
+        for k in c.allKeys { if let list = try? c.decode([Ingredient].self, forKey: k), !list.isEmpty { out[k.stringValue] = list } }
+        lists = out
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        for (k, v) in lists { try c.encode(v, forKey: Key(stringValue: k)) }
+    }
+
+    /// The lists in a fixed order, each with its name as words ("Baked Stuffed Lobster Portions").
+    var named: [(name: String, items: [Ingredient])] {
+        lists.sorted { $0.key < $1.key }.map { ($0.key.replacingOccurrences(of: "_", with: " ").capitalized, $0.value) }
+    }
 }
 
 // MARK: - Menu loading
@@ -261,7 +318,7 @@ final class MenuStore: ObservableObject {
 }
 
 /// One `menu_dishes` row: the dish fields (decoded straight into `Dish`) plus the
-/// menu group it belongs to. Extra columns (id, sort, extra, updated_at) are ignored.
+/// menu group it belongs to. Other columns (id, sort, updated_at) are ignored.
 private struct MenuDishRow: Decodable {
     let menu: String
     let dish: Dish
@@ -276,47 +333,28 @@ private struct SeasonalProgramsRow: Decodable { let data: [SeasonalProgram] }
 
 // MARK: - Dish search
 
-/// Whether a dish matches a search: its name, description, menu line, serving
-/// piece, station, portion and garnish ingredients, talking points and notes.
+/// Whether `text` holds `q`, whatever the case or accents: "puree" finds "Purée".
+func textMatches(_ text: String?, _ q: String) -> Bool {
+    text?.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+}
+
+/// Whether a dish matches a search. Every field that says what is in the dish is searched, prep included: a
+/// search for a nut or a cheese is how a guest's allergy gets checked, so a dish it misses reads as safe.
 func dishMatches(_ dish: Dish, query q: String) -> Bool {
-    if dish.name.lowercased().contains(q) { return true }
-    if let d = dish.description?.lowercased(), d.contains(q) { return true }
-    if let mn = dish.menu_name?.lowercased(), mn.contains(q) { return true }
-    if let sp = dish.serving_piece?.lowercased(), sp.contains(q) { return true }
-    if let st = dish.station?.lowercased(), st.contains(q) { return true }
-    if let portion = dish.portion {
-        for p in portion {
-            if let ing = p.ingredient?.lowercased(), ing.contains(q) { return true }
-            if let am = p.amount?.lowercased(), am.contains(q) { return true }
-            if let pr = p.prep?.lowercased(), pr.contains(q) { return true }
-        }
-    }
-    if let garnish = dish.garnish {
-        for g in garnish {
-            if let ing = g.ingredient?.lowercased(), ing.contains(q) { return true }
-        }
-    }
-    if let tp = dish.talking_points {
-        for p in tp where p.lowercased().contains(q) { return true }
-    }
-    if let notes = dish.notes {
-        for n in notes where n.lowercased().contains(q) { return true }
-    }
-    return false
+    var fields: [String?] = [dish.name, dish.description, dish.menu_name, dish.serving_piece, dish.station, dish.ingredients?.note]
+    let lists = [dish.portion, dish.garnish] + (dish.extra?.named.map { $0.items } ?? [])
+    for item in lists.flatMap({ $0 ?? [] }) { fields += [item.ingredient, item.amount, item.prep] }
+    for list in [dish.ingredients?.rub, dish.ingredients?.crust, dish.ingredients?.finishing, dish.ingredients?.components,
+                 dish.talking_points, dish.notes] { fields += list ?? [] }
+    for (k, v) in dish.variants ?? [:] { fields += [k, v] }
+    return fields.contains { textMatches($0, q) }
 }
 
 // MARK: - Seasonal program search helpers
 
 func seasonalWineMatches(_ w: SeasonalWine, query q: String) -> Bool {
     let fields = [w.name, w.producer, w.region, w.varietal, w.description, w.tasting_notes, w.suggested_pairing]
-    return fields.contains { ($0?.lowercased().contains(q)) == true }
-}
-
-func seasonalDishMatches(_ d: Dish, query q: String) -> Bool {
-    if d.name.lowercased().contains(q) { return true }
-    if let desc = d.description?.lowercased(), desc.contains(q) { return true }
-    if let mn = d.menu_name?.lowercased(), mn.contains(q) { return true }
-    return false
+    return fields.contains { textMatches($0, q) }
 }
 
 // MARK: - Seasonal program → full-recipe resolution
@@ -355,11 +393,13 @@ extension Dish {
     /// twin. Every field the seasonal entry already specifies is kept exactly
     /// (the program's spec trumps). Portion sizes, à-la-carte price, calories, and
     /// serving counts are intentionally NOT borrowed — those don't transfer to the
-    /// program's own plating and pricing. A stub's "recipe details to follow"
-    /// placeholder note is dropped once the real details are filled in.
+    /// program's own plating and pricing. The twin's notes follow the entry's own, since either may
+    /// say what a guest must know ("has bacon"). A stub's "recipe details to follow" placeholder note goes only
+    /// once there is an ingredient list: the portion is not borrowed, so without the note nothing would say it is missing.
     func fillingRecipeDetails(from source: Dish) -> Dish {
-        let gpRealNotes = (notes ?? []).filter { !$0.lowercased().contains("recipe details to follow") }
-        let mergedNotes = gpRealNotes.isEmpty ? source.notes : gpRealNotes
+        let listed = hasIngredientList || Dish(name: name, section: section, ingredients: source.ingredients).hasIngredientList
+        let own = (notes ?? []).filter { !listed || !$0.lowercased().contains("recipe details to follow") }
+        let merged = own + (source.notes ?? []).filter { !own.contains($0) }
         return Dish(
             name: name,
             section: section,
@@ -377,12 +417,13 @@ extension Dish {
             questions_to_ask: questions_to_ask ?? source.questions_to_ask,
             production_time: production_time ?? source.production_time,
             station: station ?? source.station,
-            notes: mergedNotes,
+            notes: merged.isEmpty ? nil : merged,
             talking_points: talking_points ?? source.talking_points,
             sizes: sizes,                 // portion sizes don't transfer — keep the program's own only
             variants: variants ?? source.variants,
             tasting_notes: tasting_notes ?? source.tasting_notes,
-            ingredients: ingredients ?? source.ingredients
+            ingredients: ingredients ?? source.ingredients,
+            extra: extra                  // portions of another preparation — never borrow
         )
     }
 }
@@ -416,27 +457,39 @@ func seasonalProgramSkeleton(_ programs: [SeasonalProgram]) -> String {
     return out.joined(separator: "\n")
 }
 
-/// Compact food menu for the assistant's prompt — name, price and key ingredients per dish, grouped by menu and section. Lets
-/// the model answer menu questions from context instead of a tool round-trip.
+/// The food menu for the assistant's prompt, grouped by menu and section: per dish its name, price and
+/// everything recorded as being in it. The prompt calls this the complete menu and the model answers from it
+/// without a tool call, so nothing that says what a dish contains may be left out or cut short: an ingredient
+/// missing here is an allergen the model says is not there. Only amounts are left to the tool.
 /// Built from the live menu, so database edits flow through automatically.
 func foodMenuSkeleton(_ menu: MenuData?) -> String {
     guard let menu else { return "" }
+    func items(_ list: [Ingredient]?) -> String? {
+        let names = (list ?? []).compactMap { i -> String? in
+            guard let name = i.ingredient, !name.isEmpty else { return i.prep }
+            return name + (i.prep.map { $0.isEmpty ? "" : " (\($0))" } ?? "")
+        }
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
     func ingredients(_ d: Dish) -> String {
         var parts: [String] = []
-        if let ing = d.ingredients {
-            if let r = ing.rub, !r.isEmpty { parts.append("rub: " + r.joined(separator: ", ")) }
-            if let c = ing.crust, !c.isEmpty { parts.append("crust: " + c.joined(separator: ", ")) }
-            if let f = ing.finishing, !f.isEmpty { parts.append("finishing: " + f.joined(separator: ", ")) }
-            if let comp = ing.components, !comp.isEmpty { parts.append("components: " + comp.joined(separator: ", ")) }
-        }
-        if let portion = d.portion, !portion.isEmpty {
-            let names = portion.compactMap { $0.ingredient }.prefix(8)
-            if !names.isEmpty { parts.append("portion: " + names.joined(separator: ", ")) }
-        }
+        func add(_ label: String, _ text: String?) { if let text, !text.isEmpty { parts.append(label + ": " + text) } }
+        add("rub", d.ingredients?.rub?.joined(separator: ", "))
+        add("crust", d.ingredients?.crust?.joined(separator: ", "))
+        add("finishing", d.ingredients?.finishing?.joined(separator: ", "))
+        add("components", d.ingredients?.components?.joined(separator: ", "))
+        add("about these", d.ingredients?.note)
+        add("portion", items(d.portion))
+        for list in d.extra?.named ?? [] { add(list.name.lowercased(), items(list.items)) }
+        add("garnish", items(d.garnish))
+        add("variants", d.variants?.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; "))
+        add("notes", d.notes?.joined(separator: "; "))
+        if !d.hasIngredientList { parts.append(Dish.noIngredientList) }
         return parts.joined(separator: " | ")
     }
     func line(_ d: Dish) -> String {
         var bits = [d.name]
+        if let m = d.menu_name, m != d.name { bits.append("on the menu as: \(m)") }
         if let p = d.price { bits.append("$\(p)") }
         let ing = ingredients(d)
         if !ing.isEmpty { bits.append(ing) }
@@ -465,7 +518,7 @@ func dishesBySection(_ dishes: [Dish], sectionOrder: [String]) -> [(String, [Dis
     for s in sectionOrder where grouped[s] != nil {
         result.append((s, grouped[s]!))
     }
-    for s in grouped.keys where !sectionOrder.contains(s) {
+    for s in grouped.keys.sorted() where !sectionOrder.contains(s) {
         result.append((s, grouped[s]!))
     }
     return result

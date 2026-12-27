@@ -94,7 +94,7 @@ struct WatchRestockView: View {
             if clearArmed {
                 clearArmed = false
                 WKInterfaceDevice.current().play(.click)
-                Task { try? await store.clearAll() }
+                save { try await store.clearAll() }
             } else {
                 clearArmed = true
                 Task {
@@ -118,9 +118,7 @@ struct WatchRestockView: View {
             // Confirmed — remove.
             let id = item.product_id
             armedID = nil
-            Task {
-                try? await store.remove(id)
-            }
+            save { try await store.remove(id) }
         } else {
             // Arm this row; auto-disarm after 3s if not confirmed.
             armedID = item.product_id
@@ -129,6 +127,13 @@ struct WatchRestockView: View {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if armedID == armed { armedID = nil }
             }
+        }
+    }
+
+    /// A change made on screen already. One that is not saved puts the list back (`RestockStore`) and buzzes.
+    private func save(_ change: @escaping () async throws -> Void) {
+        Task {
+            do { try await change() } catch { WKInterfaceDevice.current().play(.failure) }
         }
     }
 

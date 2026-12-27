@@ -11,6 +11,7 @@ struct MenuWatchApp: App {
         // overrides whatever is picked in Settings.
         AppGate.apply()
         Task { await AppGate.refreshFromSupabase() }
+        Task { await AppLogger.shared.sendFailures() }
     }
 
     var body: some Scene {
