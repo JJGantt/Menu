@@ -20,6 +20,8 @@ actor AppLogger {
         let tokensOut: Int?
         let userInput: String?
         let finalAnswer: String?
+        /// What the app knew when this failed (CrashReport); made by `record` when it is not given.
+        var diagnostic: CrashReport? = nil
     }
 
     private var buffers: [UUID: [Event]] = [:]
@@ -34,21 +36,34 @@ actor AppLogger {
 
     /// A failure outside any question or recording: logged and sent on its own. `oncePerLaunch` is for a
     /// read made over and over, whose failure would otherwise repeat on every page.
-    func failure(_ kind: String, _ error: Error, what: String? = nil, oncePerLaunch: Bool = false) {
+    func failure(_ kind: String, _ error: Error, what: String? = nil, oncePerLaunch: Bool = false,
+                 file: String = #fileID, line: Int = #line) {
         if Self.isCancel(error) { return }
         if oncePerLaunch && !saidOnce.insert(kind + (what ?? "")).inserted { return }
         let id = UUID()
         record(.init(timestamp: Date(), interactionId: id, sessionId: nil, backend: "app", kind: kind,
                      toolName: what, input: nil, output: nil, error: String(describing: error), latencyMs: nil,
-                     tokensIn: nil, tokensOut: nil, userInput: nil, finalAnswer: nil))
+                     tokensIn: nil, tokensOut: nil, userInput: nil, finalAnswer: nil,
+                     diagnostic: .failure(error, file: file, line: line)))
         flush(id)
+    }
+
+    /// How an earlier run ended (`CrashReport.start`): a crash, a hang, a kill, or stopping in front with nothing said.
+    func ended(_ r: CrashReport) {
+        report([Event(timestamp: Date(), interactionId: UUID(), sessionId: nil, backend: "app", kind: "app_\(r.kind)", toolName: nil,
+                      input: nil, output: nil, error: "signal \(r.signal ?? 0)", latencyMs: nil, tokensIn: nil, tokensOut: nil,
+                      userInput: nil, finalAnswer: nil, diagnostic: r)])
     }
 
     private static func isCancel(_ error: Error) -> Bool {
         error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
-    func record(_ event: Event) {
+    func record(_ event: Event, file: String = #fileID, line: Int = #line) {
+        var event = event
+        // Each event is also a step, so a failure says which came before it.
+        Trail.shared.add(event.kind.replacingOccurrences(of: "_", with: "-"), nil)
+        if event.error != nil, event.diagnostic == nil { event.diagnostic = .failure(file: file, line: line) }
         buffers[event.interactionId, default: []].append(event)
     }
 
@@ -86,6 +101,7 @@ actor AppLogger {
                      "error": String((e.error ?? "").prefix(1000)), "interaction_id": e.interactionId.uuidString.lowercased(),
                      "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""]
             if let tool = e.toolName { f["tool"] = tool }
+            if let d = e.diagnostic, let json = try? JSONEncoder().encode(d) { f["diagnostic"] = String(decoding: json, as: UTF8.self) }
             return f
         }
         if !failed.isEmpty { FailureOutbox.save(FailureOutbox.load() + failed) }
@@ -97,15 +113,29 @@ actor AppLogger {
     /// Sends what is waiting. Runs with every flush and at launch, so a failure the network held back goes out
     /// the next time the app is used.
     func sendFailures() {
-        let waiting = FailureOutbox.load()
+        // A crash with every thread is about 100 KB, and the hub reads 2 MB at once.
+        var size = 0
+        let waiting = Array(FailureOutbox.load().prefix { f in
+            let n = f["diagnostic"]?.utf8.count ?? 0
+            defer { size += n + 1 }
+            return size == 0 || size + n < 500_000
+        })
         guard !waiting.isEmpty, !sendingFailures, AppGate.isOwnerDevice else { return }
         sendingFailures = true
         Task {
             // A failure to send is not reported by this same route: the list stays and goes with the next one.
-            let sent = (try? await OwnerHub.call("failures", body: ["failures": waiting])) != nil
+            let sent = (try? await OwnerHub.call("failures", body: ["failures": waiting.map(Self.wire)])) != nil
             if sent { FailureOutbox.save(FailureOutbox.load().filter { !waiting.contains($0) }) }
             sendingFailures = false
+            if sent, !FailureOutbox.load().isEmpty { sendFailures() }
         }
+    }
+
+    /// A kept failure as the hub reads it: its diagnostic is kept as text and sent as the object it is.
+    private static func wire(_ f: [String: String]) -> [String: Any] {
+        var out: [String: Any] = f
+        out["diagnostic"] = f["diagnostic"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+        return out
     }
 
     #if os(watchOS)

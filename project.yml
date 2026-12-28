@@ -60,6 +60,7 @@ targets:
       - path: MenuApp/WineModels.swift
       - path: MenuApp/AnthropicClient.swift
       - path: MenuApp/AppLogger.swift
+      - path: MenuApp/CrashReport.swift
       - path: MenuApp/APIKeyStore.swift
       - path: MenuApp/ChatEngine.swift
       - path: MenuApp/Orders.swift

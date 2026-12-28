@@ -183,8 +183,19 @@ struct AppTests {
         StubNetwork.reset { _ in (204, "") }
         await AppLogger.shared.sendFailures()
         await settle { FailureOutbox.load().isEmpty }
-        let sent = (StubNetwork.calls(to: "failures").first?.body["failures"] as? [[String: String]])?.first
-        check("and goes when it can", FailureOutbox.load().isEmpty && sent?["tool"] == "menu_dishes" && sent?["error"]?.contains("403") == true)
+        let sent = (StubNetwork.calls(to: "failures").first?.body["failures"] as? [[String: Any]])?.first
+        check("and goes when it can", FailureOutbox.load().isEmpty && sent?["tool"] as? String == "menu_dishes" && (sent?["error"] as? String)?.contains("403") == true)
+        let knew = sent?["diagnostic"] as? [String: Any]
+        check("with the place it failed and the errors under it", (knew?["at"] as? String)?.contains("AppTests.swift:") == true && (knew?["errors"] as? [Any])?.isEmpty == false)
+
+        // A crash of an earlier run goes the same way, whole.
+        StubNetwork.reset { _ in (204, "") }
+        let crash = try! JSONDecoder().decode(CrashReport.self, from: Data(#"{"kind":"crash","signal":5,"threads":[{"crashed":true,"frames":[[0,16]]}]}"#.utf8))
+        await AppLogger.shared.ended(crash)
+        await settle { !StubNetwork.calls(to: "failures").isEmpty }
+        let ended = (StubNetwork.calls(to: "failures").first?.body["failures"] as? [[String: Any]])?.first
+        check("a crash is sent with its threads", ended?["kind"] as? String == "app_crash" && ((ended?["diagnostic"] as? [String: Any])?["threads"] as? [Any])?.count == 1)
+        await settle { FailureOutbox.load().isEmpty }
 
         // A read the database answers but the app cannot use is reported; one with no network is not.
         StubNetwork.reset { call in

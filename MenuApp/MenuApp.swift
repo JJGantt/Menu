@@ -3,6 +3,8 @@ import SwiftUI
 @main
 struct MenuApp: App {
     init() {
+        // First, so a crash in what follows is caught. An exception's own words go along: only the owner's devices report.
+        CrashReport.start(ownerOnly: true) { r in Task { await AppLogger.shared.ended(r) } }
         APIKeyStore.seedFromSecretsIfNeeded()
         // Resolve gating from the bundled defaults immediately (synchronous), then
         // let Supabase override it in the background if a config row exists.

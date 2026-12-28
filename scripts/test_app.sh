@@ -12,7 +12,7 @@ SWIFT
 # The test's key counts as the owner's, so what only the owner's devices do can be tested.
 hash=$(printf test-key | shasum -a 256 | cut -d' ' -f1)
 sed "s/ownerKeyHashes: Set<String> = \[/&\"$hash\", /" MenuApp/ConfigModels.swift > "$out/ConfigModels.swift"
-shared=(MenuModels CocktailModels WineModels RestockModels Orders AnthropicClient ChatEngine AppLogger SupabaseClient OwnerHub)
+shared=(MenuModels CocktailModels WineModels RestockModels Orders AnthropicClient ChatEngine AppLogger CrashReport SupabaseClient OwnerHub)
 files=(); for f in "${shared[@]}"; do files+=("MenuApp/$f.swift"); done
 swiftc -swift-version 5 -suppress-warnings -parse-as-library -module-cache-path "$out/mc" -o "$out/t" \
     "${files[@]}" MenuWatch/OrderOutbox.swift "$out/Secrets.swift" "$out/ConfigModels.swift" \

@@ -48,6 +48,10 @@ xcodebuild -project Menu.xcodeproj -scheme Menu \
     "${PROVISIONING_AUTH[@]}" \
     -quiet
 
+# --- what reads a crash of this build back to its line, kept for good; without it nothing is uploaded ---
+echo "▸ keeping the crash symbols"
+"$HOME/repos/health/responder/bin/keep-symbols" "$ARCHIVE_PATH"
+
 # --- export ---
 cat > "$EXPORT_OPTIONS" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

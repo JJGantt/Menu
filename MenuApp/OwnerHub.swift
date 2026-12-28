@@ -21,6 +21,7 @@ enum OwnerHub {
         r.timeoutInterval = 20
         let (data, resp) = try await URLSession.shared.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        CrashReport.step("hub-request", code)
         guard (200..<300).contains(code) else { throw AnthropicError.httpError(code, String(data: data, encoding: .utf8) ?? "") }
         return data
     }
