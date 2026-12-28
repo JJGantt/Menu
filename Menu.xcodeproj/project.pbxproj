@@ -66,7 +66,9 @@
 		DE953380A1B0328578B3C763 /* APIKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BEE6B6B9B0D36176A90EDBE /* APIKeyStore.swift */; };
 		E6C0B8F65B140A92219D7E95 /* SharedUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA66000212E62139B9981A68 /* SharedUI.swift */; };
 		E6D115859229EB4E149121AD /* WatchRestockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38964BAD7474E8AB2B12EC68 /* WatchRestockView.swift */; };
+		E7B46149224BC7AE756A6E2F /* CrashReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 585449E17A52A6D75E93034B /* CrashReport.swift */; };
 		E7C1FB282CFABCCB6A807980 /* WineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59F643FEC1FD2652B859D3A /* WineModels.swift */; };
+		E91086032800649BD8B24332 /* CrashReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 585449E17A52A6D75E93034B /* CrashReport.swift */; };
 		E93997B9F83C4E30548DD7B4 /* OpenAppIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23C33FFA31EF14720F97CC46 /* OpenAppIntent.swift */; };
 		EB324FC0CFA4269B62D30377 /* OwnerHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86A75AC888796C53AB880B13 /* OwnerHub.swift */; };
 		ED37FB7FE5CD1A9C76E778F1 /* MenuInputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1061ECF5CF63725ABC5A37DA /* MenuInputBar.swift */; };
@@ -142,6 +144,7 @@
 		47299703DB80CFC80681FA1D /* Connectivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connectivity.swift; sourceTree = "<group>"; };
 		47F76F497D15DF13353AB552 /* ConfigModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigModels.swift; sourceTree = "<group>"; };
 		5657AA48B25E2A2CC40F15F7 /* FoodMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodMenuView.swift; sourceTree = "<group>"; };
+		585449E17A52A6D75E93034B /* CrashReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReport.swift; sourceTree = "<group>"; };
 		678D53F3F8E45DE4432E5638 /* WatchAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAIClient.swift; sourceTree = "<group>"; };
 		7292BC43630422959E485F11 /* SupabaseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseClient.swift; sourceTree = "<group>"; };
 		743F2D4C684D6FC4EF7D9399 /* MenuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuApp.swift; sourceTree = "<group>"; };
@@ -203,6 +206,7 @@
 				28E7195ED58294BB30148EDD /* CocktailsListView.swift */,
 				47F76F497D15DF13353AB552 /* ConfigModels.swift */,
 				E85B98EF2249766048EE3CEA /* ContentView.swift */,
+				585449E17A52A6D75E93034B /* CrashReport.swift */,
 				0ECA3F6F1D6BCCFD82E7CB3E /* DishDetailView.swift */,
 				5657AA48B25E2A2CC40F15F7 /* FoodMenuView.swift */,
 				F5C5F0410D8D4AA0F92858BA /* Info.plist */,
@@ -415,6 +419,7 @@
 				3A8FF966D311C0103A62601F /* CocktailsListView.swift in Sources */,
 				F34A12BAE4D0A44193E51463 /* ConfigModels.swift in Sources */,
 				FDBEF9CFCD73BD57A5FD1CFB /* ContentView.swift in Sources */,
+				E91086032800649BD8B24332 /* CrashReport.swift in Sources */,
 				7BC688E8506ECD0F517E9546 /* DishDetailView.swift in Sources */,
 				9EA1361E162C49612352DDEF /* FoodMenuView.swift in Sources */,
 				C8B0DF1C37C1E97BB9E7B6E9 /* LiquorListView.swift in Sources */,
@@ -449,6 +454,7 @@
 				BE6CFEE452DF95C0139CEFE1 /* CocktailModels.swift in Sources */,
 				BE5C65431F3BEA55E07783F9 /* ConfigModels.swift in Sources */,
 				51E308AB541B5224A1734863 /* Connectivity.swift in Sources */,
+				E7B46149224BC7AE756A6E2F /* CrashReport.swift in Sources */,
 				C20016F0824ED13BEC185774 /* CueGate.swift in Sources */,
 				BC89DB30B32E67CBB53272D3 /* MenuModels.swift in Sources */,
 				EECFCA6F90719A0C892E2EB1 /* MenuWatchApp.swift in Sources */,
