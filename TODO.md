@@ -4,7 +4,11 @@
 The audit of 2026-12-27 changed the phone and watch apps. The changes are tested and type-checked on the Mac
 (`scripts/test_app.sh`) but have not been in an Xcode build or on a device. `scripts/release.sh` ships them. Then check:
 - on the watch, an order still lists and matches, and an unsent recording still goes out;
+- the watch app killed while an order is sending: the recording goes by itself at the next launch, and is listed once;
 - an owner's failure arrives at the responder as `client/menu-app` (`health/responder/bin/ops tally`).
+
+The public key's write access to `restock_items`, `bottle_areas` and `bottles` comes off (a data-layer migration) only
+once the owner's phone and watch are both on the build that edits through the hub: an older build writes with that key.
 
 ## Jared's to decide
 - **Allergens recorded only in a dish's description or talking points.** The assistant is never given those fields, so

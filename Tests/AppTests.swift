@@ -95,6 +95,14 @@ struct AppTests {
         let one = #"{"items":[{"name":"soup","qty":1}]}"#
         let listed = await take(StubNetwork.model(tool: "add_orders", input: one, stop: "tool_use"))
         check("an order is listed", (try? listed.get().map(\.name)) == ["soup"])
+        let choice = StubNetwork.calls(to: "anthropic").first?.body["tool_choice"] as? [String: Any]
+        check("the order pass asks for a single call", choice?["type"] as? String == "auto" && choice?["disable_parallel_tool_use"] as? Bool == true)
+        let split = await take(StubNetwork.model(tool: "add_orders", input: one, second: #"{"items":[{"name":"steak","qty":1}]}"#, stop: "tool_use"))
+        var again = false
+        if case .failure(let e) = split { again = e is OrderTaker.CalledAgain }
+        check("an order split over two calls is a failure, not half a success", again)
+        check("and only the first call is written", StubNetwork.calls(to: "/api/cg/orders").count == 1)
+        check("a second call with nothing in it is not", (try? await take(StubNetwork.model(tool: "add_orders", input: one, second: #"{"items":[]}"#, stop: "tool_use")).get().count) == 1)
         let nothing = await take(StubNetwork.model(tool: "add_orders", input: #"{"items":[]}"#, stop: "tool_use"))
         check("nothing new ordered is not a failure", (try? nothing.get())?.isEmpty == true)
         check("no call to the order tool is a failure", threw(await take(StubNetwork.model(text: "Sure!", stop: "end_turn"))))
@@ -142,6 +150,7 @@ struct AppTests {
 
     static func answers() async {
         check("a finished answer is as written", await ask(StubNetwork.model(text: "Three dishes", stop: "end_turn")) == "Three dishes")
+        check("a question may call several tools at once", StubNetwork.calls(to: "anthropic").first?.body["tool_choice"] == nil)
         check("one that hit the length limit shows it stopped", await ask(StubNetwork.model(text: "Three dishes", stop: "max_tokens")) == "Three dishes…")
     }
 
@@ -218,6 +227,25 @@ struct AppTests {
         }
         let lost = OrderOutbox(base: base)
         check("a broken index loses no recording", Set(lost.items.map(\.id)) == [a, b])
+
+        // A fresh recording is on disk from the moment it stops, and nothing else sends it meanwhile.
+        let c = UUID()
+        let fresh = clip()
+        let going = lost.send(fresh, id: c)
+        check("a recording is sent from the outbox", going.url != fresh.url && FileManager.default.fileExists(atPath: going.url.path)
+              && !FileManager.default.fileExists(atPath: fresh.url.path))
+        lost.refuse(a); lost.refuse(b)
+        check("one being sent is not sent again meanwhile", lost.next == nil)
+        check("nor shown as unsent", Set(lost.waiting.map(\.id)) == [a, b])
+        check("the app killed while sending, it goes at the next launch", OrderOutbox(base: base).next?.id == c)
+        lost.keep(going, id: c); lost.sent(c)
+        check("one that could not be sent waits, once", lost.next?.id == c && lost.items.filter { $0.id == c }.count == 1)
+        check("with its recording", FileManager.default.fileExists(atPath: going.url.path))
+        lost.remove(c)
+        check("one that is listed leaves", lost.next == nil && !FileManager.default.fileExists(atPath: going.url.path)
+              && !OrderOutbox(base: base).items.contains { $0.id == c })
+        let gone = Recorder.Clip(url: base.appendingPathComponent("missing.tmp"), duration: 1)
+        check("one that cannot be moved is sent from where it is", lost.send(gone, id: UUID()).url == gone.url)
         lost.remove(a); lost.remove(b)
         check("a discarded one is gone for good", OrderOutbox(base: base).items.isEmpty)
     }

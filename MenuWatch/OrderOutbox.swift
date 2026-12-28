@@ -1,10 +1,12 @@
 import Foundation
 
-/// **Order recordings that have not reached the list yet.** A recording whose transcription failed (no
-/// network, a link too slow to finish the upload) is kept here, on disk, instead of being deleted, and
-/// `WatchOrdersView` sends it again when the network comes back, when the app comes to the front, and
-/// after any order lands. It keeps its interaction id, so a resend is the same recording to the hub (a
-/// second write under one id answers with the rows already written) and in `app_logs`.
+/// **Order recordings that have not reached the list yet.** Every recording is moved here, on disk, the
+/// moment it stops, and is sent from here, so one whose sending is cut off by the app being killed is still
+/// here at the next launch. It leaves once it is on the list, turns out empty or is cancelled. One that could
+/// not be sent (no network, a link too slow to finish the upload) stays, and `WatchOrdersView` sends it again
+/// when the network comes back, when the app comes to the front, and after any order lands. It keeps
+/// its interaction id, so a resend is the same recording to the hub (a second write under one id answers with
+/// the rows already written) and in `app_logs`.
 ///
 /// The clips live in Application Support, not the temporary directory the recorder writes to, because
 /// the system may empty that while the app is suspended.
@@ -22,8 +24,14 @@ final class OrderOutbox: ObservableObject {
 
     @Published private(set) var items: [Item] = []
 
-    /// The next recording worth sending, oldest first.
-    var next: Item? { items.first { $0.refused != true } }
+    /// Fresh recordings on their first send. In memory only: after a launch nothing is being sent.
+    @Published private var sending: Set<UUID> = []
+
+    /// What waits to go again: everything here but a recording on its first send.
+    var waiting: [Item] { items.filter { !sending.contains($0.id) } }
+
+    /// The next recording worth sending again, oldest first.
+    var next: Item? { waiting.first { $0.refused != true } }
 
     private let dir: URL
     private var index: URL { dir.appendingPathComponent("index.json") }
@@ -50,11 +58,22 @@ final class OrderOutbox: ObservableObject {
 
     func clip(of item: Item) -> Recorder.Clip { .init(url: url(of: item), duration: item.duration) }
 
-    /// Moves the clip in and lists it. Oldest first, so they go again in the order they were taken.
-    func keep(_ clip: Recorder.Clip, id: UUID, refused: Bool = false) {
+    /// A recording that just stopped: moves it in and holds it back from `next` until `sent`. Returns the clip
+    /// to send, which is the one given if it could not be moved.
+    func send(_ clip: Recorder.Clip, id: UUID) -> Recorder.Clip {
+        sending.insert(id)
+        keep(clip, id: id)
+        return items.first { $0.id == id }.map(self.clip(of:)) ?? clip
+    }
+
+    /// Its first send is over, however it ended.
+    func sent(_ id: UUID) { sending.remove(id) }
+
+    /// Moves the clip in and lists it, unless it is here already. Oldest first, so they go again in the order
+    /// they were taken.
+    func keep(_ clip: Recorder.Clip, id: UUID) {
         guard !items.contains(where: { $0.id == id }) else { return }
-        let item = Item(id: id, file: id.uuidString + ".m4a", duration: clip.duration, recordedAt: Date(),
-                        refused: refused ? true : nil)
+        let item = Item(id: id, file: id.uuidString + ".m4a", duration: clip.duration, recordedAt: Date())
         do {
             try FileManager.default.moveItem(at: clip.url, to: url(of: item))
         } catch {

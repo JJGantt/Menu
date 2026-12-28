@@ -6,7 +6,8 @@ import WatchKit
 /// with a tap), then renames each to its menu name a few seconds later. A row still as heard is drawn
 /// dimmer. The clip is deleted once it is on the list; only the text is kept.
 ///
-/// **A bad connection loses nothing.** A recording that cannot be transcribed is kept (`OrderOutbox`) and
+/// **A bad connection loses nothing, nor does the app being killed.** Every recording is on disk
+/// (`OrderOutbox`) from the moment it stops until it is on the list. One that cannot be transcribed stays there,
 /// shown at the top as an unsent row, and goes again by itself when the network comes back
 /// (`Connectivity`), when the app comes to the front, and after any order lands. Rows the menu pass
 /// never reached (it timed out) are matched again on those same moments. None of this is a timer.
@@ -51,7 +52,7 @@ struct WatchOrdersView: View {
                         .foregroundColor(.gray)
                         .padding(.horizontal, 8)
                         .padding(.bottom, 4)
-                    ForEach(outbox.items) { item in
+                    ForEach(outbox.waiting) { item in
                         unsentRow(item)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
@@ -293,11 +294,12 @@ struct WatchOrdersView: View {
         WKInterfaceDevice.current().play(.failure)
     }
 
-    /// Ends the recording and sends it. One that cannot be sent is kept, with the failure buzz.
+    /// Ends the recording and sends it from the outbox. One that cannot be sent stays there, with the failure buzz.
     private func send() {
-        guard let clip = capture.stop() else { return }
-        WKInterfaceDevice.current().play(.stop)
+        guard let recorded = capture.stop() else { return }
         let id = voiceId
+        let clip = outbox.send(recorded, id: id)
+        WKInterfaceDevice.current().play(.stop)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: clip.url.path)[.size] as? Int) ?? nil
         VoiceLog.record("voice_recorded", id: id, sessionId: sessionId, output: bytes.map { "\($0) bytes" },
                         latencyMs: Int(clip.duration * 1000))
@@ -306,17 +308,19 @@ struct WatchOrdersView: View {
         task = Task {
             let outcome = await take(clip, id: id)
             switch outcome {
-            case .listed:
-                break
             case .unsent:
+                // Already there, unless the move failed when it stopped: then this is a second try.
                 outbox.keep(clip, id: id)
                 VoiceLog.record("orders_kept_unsent", id: id, sessionId: sessionId, ends: true)
             case .unreadable:
-                outbox.keep(clip, id: id, refused: true)
+                outbox.keep(clip, id: id)
+                outbox.refuse(id)
                 VoiceLog.record("orders_kept_unreadable", id: id, sessionId: sessionId, ends: true)
-            case .cancelled, .empty:
+            case .listed, .cancelled, .empty:
+                outbox.remove(id)
                 try? FileManager.default.removeItem(at: clip.url)
             }
+            outbox.sent(id)
             guard !Task.isCancelled else { return }
             working = false
             task = nil
@@ -373,7 +377,10 @@ struct WatchOrdersView: View {
             // the order is still there to read. The hub returns the rows already written under this id
             // instead, if the pass's own write landed and only its answer was lost. If even that write
             // fails, the clip is kept and the whole path runs again later.
-            guard (try? await store.add([["name": words, "qty": 1]], heard: words, interactionId: id)) != nil else {
+            // After a second `add_orders` call the rows under this id are only part of the order, so the
+            // words go on under an id of their own, or the hub would answer with that part again.
+            let rowId = error is OrderTaker.CalledAgain ? UUID() : id
+            guard (try? await store.add([["name": words, "qty": 1]], heard: words, interactionId: rowId)) != nil else {
                 return .unsent
             }
             VoiceLog.record("orders_kept_as_heard", id: id, sessionId: sessionId, latencyMs: elapsed(), ends: true)

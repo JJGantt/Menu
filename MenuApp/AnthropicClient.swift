@@ -75,7 +75,7 @@ struct AnthropicClient {
             let started = Date()
             let response: CallResponse
             do {
-                response = try await call(apiKey: apiKey, systemStable: systemStable, systemDynamic: systemDynamic, tools: tools, webSearch: webSearch, messages: messages, model: model, onText: streamText)
+                response = try await call(apiKey: apiKey, systemStable: systemStable, systemDynamic: systemDynamic, tools: tools, webSearch: webSearch, oneCall: finishAfterTools, messages: messages, model: model, onText: streamText)
             } catch {
                 let latency = Int(Date().timeIntervalSince(started) * 1000)
                 await AppLogger.shared.record(.init(
@@ -211,6 +211,7 @@ struct AnthropicClient {
                              systemDynamic: String,
                              tools: [AnthropicTool],
                              webSearch: Bool,
+                             oneCall: Bool,
                              messages: [[String: Any]],
                              model: String?,
                              onText: ((String) async -> Void)?) async throws -> CallResponse {
@@ -251,6 +252,9 @@ struct AnthropicClient {
         // offers accepts (Haiku 4.5 does not take the newer one).
         if webSearch { toolDefs.append(["type": "web_search_20250305", "name": "web_search", "max_uses": 5]) }
         if !toolDefs.isEmpty { body["tools"] = toolDefs }
+        // Where the tool call is the whole answer it is one call: the hub writes one set of rows per
+        // recording, so an order split over two calls would lose the second.
+        if oneCall { body["tool_choice"] = ["type": "auto", "disable_parallel_tool_use": true] }
         do {
             return try await stream(apiKey: apiKey, body: body, onText: onText)
         } catch AnthropicError.httpError(429, _) where body["speed"] != nil {

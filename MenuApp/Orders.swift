@@ -112,6 +112,12 @@ enum OrderTaker {
         var errorDescription: String? { "The model did not call add_orders" }
     }
 
+    /// `add_orders` came again after its rows were written. The hub keeps one set of rows per recording, so
+    /// what the second call held is not on the list.
+    struct CalledAgain: LocalizedError {
+        var errorDescription: String? { "add_orders was called again after its rows were written" }
+    }
+
     private static func rules(_ key: String) async throws -> String {
         guard let block = await ChatEngine.fetchPromptBlocks()?[key], !block.isEmpty else { throw MissingRules(key: key) }
         return ChatEngine.fill(block)
@@ -122,7 +128,7 @@ enum OrderTaker {
     /// keeps the recording's words instead of dropping an order.
     static func write(_ heard: String, store: OrderStore, interactionId: UUID, sessionId: String) async throws -> [Order] {
         let firstRules = try await rules("orders_heard")
-        final class Box: @unchecked Sendable { var rows: [Order]?; var error: Error? }
+        final class Box: @unchecked Sendable { var rows: [Order]?; var error: Error?; var calledAgain = false }
         let box = Box()
         let tool = AnthropicTool(
             name: "add_orders",
@@ -146,7 +152,12 @@ enum OrderTaker {
                 "required": ["items"],
             ],
             handler: { input in
-                guard let sent = input["items"] as? [[String: Any]] else { throw NotTaken() }
+                let given = input["items"] as? [[String: Any]]
+                if box.rows?.isEmpty == false, given?.isEmpty != true {
+                    box.calledAgain = true
+                    throw CalledAgain()
+                }
+                guard let sent = given else { throw NotTaken() }
                 let items: [[String: Any]] = sent.compactMap { i in
                     guard let name = (i["name"] as? String)?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
                     var item: [String: Any] = ["name": name, "qty": max(1, i["qty"] as? Int ?? 1)]
@@ -168,6 +179,7 @@ enum OrderTaker {
             question: heard, history: [], systemStable: firstRules, systemDynamic: recent(store.orders),
             tools: [tool], interactionId: interactionId, sessionId: sessionId,
             finishAfterTools: true, model: store.firstModel)
+        if box.calledAgain { throw CalledAgain() }
         guard let rows = box.rows else { throw box.error ?? NotTaken() }
         return rows
     }

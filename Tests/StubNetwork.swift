@@ -34,17 +34,20 @@ final class StubNetwork: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    /// The model's streamed answer: one tool call, or text, ending for `stop`.
-    static func model(tool: String? = nil, input: String = "{}", text: String = "", stop: String) -> String {
+    /// The model's streamed answer: one tool call (two, with `second` as the other's input), or text, ending for `stop`.
+    static func model(tool: String? = nil, input: String = "{}", second: String? = nil, text: String = "", stop: String) -> String {
         func event(_ o: [String: Any]) -> String {
             "data: " + String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)! + "\n\n"
         }
-        let start: [String: Any] = tool.map { ["type": "tool_use", "id": "t1", "name": $0] } ?? ["type": "text", "text": ""]
-        let delta: [String: Any] = tool == nil ? ["type": "text_delta", "text": text] : ["type": "input_json_delta", "partial_json": input]
+        let blocks = [input, second].compactMap { $0 }.enumerated().map { i, input -> String in
+            let start: [String: Any] = tool.map { ["type": "tool_use", "id": "t\(i + 1)", "name": $0] } ?? ["type": "text", "text": ""]
+            let delta: [String: Any] = tool == nil ? ["type": "text_delta", "text": text] : ["type": "input_json_delta", "partial_json": input]
+            return event(["type": "content_block_start", "index": i, "content_block": start])
+                + event(["type": "content_block_delta", "index": i, "delta": delta])
+                + event(["type": "content_block_stop", "index": i])
+        }
         return event(["type": "message_start", "message": ["usage": ["input_tokens": 1]]])
-            + event(["type": "content_block_start", "index": 0, "content_block": start])
-            + event(["type": "content_block_delta", "index": 0, "delta": delta])
-            + event(["type": "content_block_stop", "index": 0])
+            + blocks.joined()
             + event(["type": "message_delta", "delta": ["stop_reason": stop], "usage": ["output_tokens": 1]])
     }
 }
